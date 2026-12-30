@@ -1,8 +1,8 @@
 # Ultimate AI upscaler
 
-Clean dust and scratches locally, prepare a portrait or color restoration for an external editor, or upscale a photo in two passes. The CLI saves masks, prompts, accepted edits, previews and reports alongside the finished PNG.
+Clean dust and scratches, colorize scans offline with DDColor, prepare portraits for an external editor or upscale a photo in two passes. The CLI saves masks, prompts, accepted edits, previews and reports alongside the finished PNG.
 
-**The CLI runs locally.** It does not upload images, call a model or require an API key. External workflows ask you to share the **entire original** along with each crop and any portrait references you select.
+**Your photos stay local when using the offline engines.** Only the explicit model download needs network access. No API key is required. External workflows ask you to share the **entire original** along with each crop and any portrait references you select.
 
 ## Install
 
@@ -43,10 +43,23 @@ ultimate-ai-upscaler resume runs/clean
 | `cleanup` | Local | Dust, small spots and thin scratches |
 | `reconstruct` | External edit | Missing material in specified regions |
 | `portrait` | External edit | Reference portraits and separate face, clothing or backdrop repairs |
-| `colorize` | External edit | Natural tones with source luminance |
-| `vintage` | External edit | Hand tinting or a chosen decade's palette |
+| `colorize` | Classic, local AI or external | Natural color prediction or simple print toning |
+| `vintage` | Classic, local AI or external | Hand tinting or a chosen decade's palette |
 
 Read the [restoration guide](docs/restoration.md) for mask review, manual perspective correction, reference photos, color transfer and retries. All profiles write `final.png`, `preview.png` and `report.json`. A rejected external edit preserves the corresponding source region. Check the report before interpreting an export as a successful repair.
+
+## Colorize offline
+
+Run these commands from the same directory. The first command downloads and checks the [DDColor ONNX weights](https://github.com/facefusion/facefusion-assets/releases/tag/models-3.0.0) once (about 935 MiB). Subsequent jobs can run offline.
+
+```bash
+ultimate-ai-upscaler download-model
+ultimate-ai-upscaler restore sources/photo.jpg --profile vintage --era 1980s --engine local-ai --out runs/print
+# Review runs/print/color-preview.png before export.
+ultimate-ai-upscaler resume runs/print
+```
+
+Use `--profile colorize --engine local-ai` for the model's natural palette. With `--engine classic` you can skip the download and apply a deterministic tint to the scan. Omitting `--engine` keeps the 0.2 file-exchange workflow for both color profiles. See the [engine comparison](docs/restoration.md#make-a-color-version) for model paths and limitations.
 
 ## Upscale in two passes
 
@@ -137,3 +150,7 @@ Use `--protect-mask` for a source-sized grayscale image where nonzero pixels are
 Code lives in `src/flowers_upscale/`. Run `python -m pytest -q` for the suite. The direct versions tested locally on Python 3.14 are in `requirements-tested.txt`. CI builds and installs the wheel before running tests on Python 3.10 and 3.14.
 
 Keep private scans, prompts, manifests, reports and credentials out of Git. Use synthetic examples for pull requests. Never treat reconstructed faces, text or colors as authenticated historical evidence.
+
+## License
+
+The project code is available under the [MIT License](LICENSE). Third-party libraries and separately downloaded weights retain their own terms. The [DDColor project](https://github.com/piddnad/DDColor) and the [ONNX distributor's model metadata](https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/frame_colorizer/core.py) identify DDColor as Apache-2.0. Weights are excluded from Git and the Python distribution.

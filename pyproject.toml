@@ -1,11 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ultimate-ai-upscaler"
-version = "0.2.0"
-description = "Local scan cleanup, two-pass upscaling and guided restoration with an external image editor"
+version = "0.3.0"
+description = "Local scan cleanup, offline DDColor colorization and two-pass photo restoration"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Alexius", email = "mega777tron@outlook.com"}]
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["Pillow>=10", "numpy>=1.26", "opencv-python-headless>=4.8"]

@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 from .cleanup import checked_box, clean_pixels, detect_defects, paper_quad, read_mask, rectify
+from .colorization import MODEL_PATH, MODEL_SHA256, MODEL_URL, colorize
 from .core import color_match, digest, read_image, resize_long_edge, scaled_size
 
 LOCAL = ("archival", "cleanup")
@@ -80,7 +81,8 @@ def context_box(box: list[int], size: tuple[int, int]) -> list[int]:
 def prepare_profile(source: Path, out: Path, profile: str, long_edge: int, *,
                     regions: list[tuple[str, list[int]]], references: list[Path],
                     era: str | None, protect_boxes: list[list[int]], protect_mask: Path | None,
-                    auto_crop: bool, quad: list[int] | None) -> dict:
+                    auto_crop: bool, quad: list[int] | None, engine: str | None = None,
+                    model: Path | None = None) -> dict:
     if long_edge < 1 or profile not in PROFILES:
         raise ValueError("invalid profile or long edge")
     if references and (profile != "portrait" or len(references) > 4):
@@ -89,6 +91,11 @@ def prepare_profile(source: Path, out: Path, profile: str, long_edge: int, *,
         raise ValueError("--era requires --profile vintage")
     if profile == "vintage":
         era = era or "hand-tinted"
+    if engine and profile not in COLOR:
+        raise ValueError("--engine is only for colorize and vintage")
+    if model is not None and engine != "local-ai":
+        raise ValueError("--model requires --engine local-ai")
+    engine = engine or ("opencv" if profile in LOCAL else "external")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("choose an empty directory for each restoration")
     original, fmt, mode = read_image(source)
@@ -117,12 +124,22 @@ def prepare_profile(source: Path, out: Path, profile: str, long_edge: int, *,
         "schema": 2, "mode": "restoration", "status": "awaiting_review" if profile in LOCAL else "awaiting_edits",
         "source": str(source), "source_sha256": digest(source), "source_size": list(original.size),
         "source_format": fmt, "source_mode": mode, "directory": str(out),
-        "parameters": {"profile": profile, "long_edge": long_edge, "era": era,
+        "parameters": {"profile": profile, "engine": engine, "long_edge": long_edge, "era": era,
                        "auto_crop": auto_crop, "crop_quad": quad, "regions": regions,
                        "protect_boxes": protect_boxes},
         "crop_size": list(cropped.size), "passes": {}, "files": {},
         "references": [{"path": str(p), "sha256": digest(p)} for p in references],
     }
+    colored = None
+    if engine in ("classic", "local-ai"):
+        weights = (model or MODEL_PATH) if engine == "local-ai" else None
+        colored = colorize(original, era, weights)
+        colored.paste(original, (0, 0), Image.fromarray(protected))
+        plan["status"] = "awaiting_color_review"
+        plan["opencv_version"] = cv2.__version__
+        if weights is not None:
+            plan["model"] = {"name": "DDColor", "sha256": MODEL_SHA256, "url": MODEL_URL,
+                             "input_size": [256, 256], "device": "CPU"}
     out.mkdir(parents=True, exist_ok=True)
 
     def save(image: Image.Image, name: str) -> None:
@@ -130,6 +147,11 @@ def prepare_profile(source: Path, out: Path, profile: str, long_edge: int, *,
         plan["files"][name] = digest(out / name)
 
     save(Image.fromarray(protected), "protected.png")
+    if colored is not None:
+        save(colored, "color-master.png")
+        sample = rectify(colored, quad)
+        sample.thumbnail((1200, 1200))
+        save(sample, "color-preview.png")
     if auto_crop or quad:
         cropped.thumbnail((1200, 1200))
         save(cropped, "crop-preview.png")
@@ -190,7 +212,11 @@ def finish_profile(plan: dict, out: Path, edited: Image.Image | None, repair_mas
     params = plan["parameters"]
     source = read_image(Path(plan["source"]))[0]
     protected = read_mask(out / "protected.png", source.size)
-    if edited is None:
+    if plan["status"] == "awaiting_color_review":
+        edited = read_image(out / "color-master.png")[0]
+        if edited.size != source.size:
+            raise ValueError("color master size changed")
+    elif edited is None:
         mask_path = repair_mask or out / "defects.png"
         if mask_path.resolve() in {out / name for name in ("applied-mask.png", "final.png",
                                                             "preview.png", "report.json", "manifest.json")}:
@@ -235,6 +261,9 @@ def finish_profile(plan: dict, out: Path, edited: Image.Image | None, repair_mas
         verified.load()
         if verified.size != size or verified.format != "PNG":
             raise ValueError("invalid restoration export")
+    engine = params.get("engine", "opencv" if params["profile"] in LOCAL else "external")
+    provenance = {"opencv": "local OpenCV", "classic": "local print toning, no AI",
+                  "local-ai": "local DDColor ONNX", "external": "unverified external editor"}
     plan.update(status="complete", final_size=list(size), final_sha256=digest(out / "final.png"),
                 final_png_bytes=(out / "final.png").stat().st_size,
-                ai_provenance="local OpenCV" if params["profile"] in LOCAL else "unverified external editor")
+                ai_provenance=provenance[engine])

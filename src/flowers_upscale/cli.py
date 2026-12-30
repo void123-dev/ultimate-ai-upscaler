@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 from .core import (blend, color_match, digest, grid_boxes, read_image, register,
                    registration_mask, resize_long_edge, save_json)
 from .restoration import restore_ai
+from .colorization import ENGINES, MODEL_PATH, download_model
 from .profiles import (ERAS, LOCAL, PROFILES, context_box, editor_prompt, finish_profile, prepare_profile,
                        prepare_targets, profile_pixels, working_size)
 
@@ -294,12 +295,15 @@ def start_restoration(args: argparse.Namespace) -> None:
     plan = prepare_profile(source, out, args.profile, args.long_edge,
                            regions=regions, references=[p.resolve(strict=True) for p in args.reference],
                            era=args.era, protect_boxes=args.protect_box, protect_mask=args.protect_mask,
-                           auto_crop=args.auto_crop, quad=args.crop_quad)
+                           auto_crop=args.auto_crop, quad=args.crop_quad,
+                           engine=args.engine, model=args.model)
     if args.auto_crop and not plan["parameters"]["crop_quad"]:
         print("No confident paper border found. Kept the entire image.")
     if plan["parameters"]["crop_quad"]:
         print(f"Check the proposed crop in {out / 'crop-preview.png'}")
-    if args.profile in LOCAL:
+    if plan["status"] == "awaiting_color_review":
+        print(f"Review {out / 'color-preview.png'} before export ({args.engine}).")
+    elif args.profile in LOCAL:
         print(f"Review {out / 'review.png'} ({plan['marked_pixels']} marked pixels). "
               "Use --repair-mask PATH on resume to replace the proposed mask.")
     else:
@@ -337,7 +341,7 @@ def resume(out: Path, roi_json: Path | None = None, repair_mask: Path | None = N
             for step in manifest["passes"]["1"]["steps"]:
                 if step["state"] == "preserved_previous":
                     print(f"Kept previous pixels for {step['id']}: {step['reason']}")
-        elif manifest["status"] != "awaiting_review":
+        elif manifest["status"] not in ("awaiting_review", "awaiting_color_review"):
             raise ValueError("unknown restoration state")
         finish_profile(manifest, out, edited, repair_mask)
         report = {k: v for k, v in manifest.items() if k != "state_sha256"}
@@ -477,7 +481,7 @@ def retry(out: Path, pass_number: int, index: int) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Ultimate AI upscaler — local file exchange")
+    parser = argparse.ArgumentParser(description="Ultimate AI upscaler — offline restoration and file exchange")
     sub = parser.add_subparsers(dest="command", required=True)
     inspect = sub.add_parser("inspect", help="fully decode a BMP, PNG, or JPEG")
     inspect.add_argument("path", type=Path)
@@ -493,7 +497,9 @@ def main(argv: list[str] | None = None) -> int:
     resume_parser.add_argument("out", type=Path)
     resume_parser.add_argument("--roi-json", type=Path)
     resume_parser.add_argument("--repair-mask", type=Path, help="override local detections with a source-sized mask")
-    restore = sub.add_parser("restore", help="prepare local cleanup or a profiled external restoration")
+    fetch = sub.add_parser("download-model", help="download and verify DDColor weights once (935 MiB)")
+    fetch.add_argument("--model", type=Path, default=MODEL_PATH, help="path to the ONNX file")
+    restore = sub.add_parser("restore", help="prepare local cleanup, colorization or external restoration")
     restore.add_argument("path", type=Path)
     restore.add_argument("--out", required=True, type=Path)
     restore.add_argument("--profile", choices=PROFILES, default="archival")
@@ -501,6 +507,8 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--reference", type=Path, action="append", default=[],
                          help="portrait of the same person, repeat up to four times")
     restore.add_argument("--era", choices=ERAS, help="palette for vintage")
+    restore.add_argument("--engine", choices=ENGINES, help="colorize/vintage backend (default: external)")
+    restore.add_argument("--model", type=Path, help="local DDColor weights (default: models/ddcolor.onnx)")
     restore.add_argument("--protect-mask", type=Path, help="nonzero source pixels stay protected")
     for role in ("face", "clothing", "background", "damage", "protect"):
         restore.add_argument(f"--{role}-box", type=int, nargs=4, action="append", default=[],
@@ -533,7 +541,10 @@ def main(argv: list[str] | None = None) -> int:
                                     help="apply AI pixels only to marked circles and lines")
     args = parser.parse_args(argv)
     try:
-        if args.command == "inspect":
+        if args.command == "download-model":
+            download_model(args.model)
+            print(f"Verified DDColor: {args.model.resolve()}")
+        elif args.command == "inspect":
             image, fmt, mode = read_image(args.path)
             print(f"format={fmt} width={image.width} height={image.height} mode={mode}")
         elif args.command == "run":

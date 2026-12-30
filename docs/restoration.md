@@ -46,10 +46,41 @@ The restoration profiles normalize a returned crop to the working dimensions if 
 
 ## Make a color version
 
-Use a cleaned master as input for a second job. A smaller working export can be useful when the external editor limits image size.
+Use a cleaned master as input for a second job. Pick an engine for either `colorize` or `vintage`.
+
+| Engine | What supplies color | Network access |
+| --- | --- | --- |
+| `classic` | Deterministic shadow, midtone and highlight tones. Keeps existing color and adds a print tint. Cannot distinguish objects. | None |
+| `local-ai` | A pinned [DDColor](https://github.com/piddnad/DDColor) model running on the CPU via OpenCV DNN | One explicit weights download |
+| `external` (default) | A separate editor selected by the user | Depends on the editor |
+
+### Local engines
 
 ```bash
-ultimate-ai-upscaler restore runs/scan/final.png --profile vintage --era 1980s --out runs/print
+ultimate-ai-upscaler download-model
+ultimate-ai-upscaler restore runs/scan/final.png --profile vintage --engine local-ai --era 1980s --out runs/tinted
+ultimate-ai-upscaler resume runs/tinted
+```
+
+The default path is `models/ddcolor.onnx` relative to the current directory. Pass `--model /path/to/ddcolor.onnx` to both `download-model` and `restore` to share it across working directories. The CLI checks the SHA-256 of this [specific ONNX export](https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/ddcolor.onnx) before loading it. A missing or incompatible file stops the job. No model is fetched during restoration. OpenCV 5.1.0 was tested on CPU. Older builds may not support all the model's ONNX operations.
+
+If Python cannot reach GitHub, download the file separately on a connected machine. On Linux, run these commands from the repository root with a fresh model directory. The final command checks the existing file without downloading it again.
+
+```bash
+mkdir -p models
+curl -fL --output models/ddcolor.onnx.part https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/ddcolor.onnx
+echo 'dd6156f056d0690891ef35f9ee87176d4d976ab19bbd36e57d18e841e064d797  models/ddcolor.onnx.part' | sha256sum --check - && mv -n models/ddcolor.onnx.part models/ddcolor.onnx
+ultimate-ai-upscaler download-model
+```
+
+DDColor predicts two color channels from a neutral 256 × 256 input. The CLI interpolates those channels over the original lightness in CIELAB, then applies the selected vintage tint if requested. Print toning and neural colorization can both change the perceived brightness slightly through gamut clipping and rounding. The model cannot recover true historical colors or new spatial detail.
+
+To try the same palette without a model, use `--engine classic` with a fresh output directory. Inspect `color-preview.png` before resuming. `color-master.png` stores the full uncropped color result with protected pixels restored. The export checks its hash, applies the selected crop and scales to the requested long edge. No model is needed for this final step.
+
+### External editor
+
+```bash
+ultimate-ai-upscaler restore runs/scan/final.png --profile vintage --engine external --era 1980s --out runs/print
 # Submit the two images and prompt, then place the result in runs/print/pass1/ai/p1_00.png.
 ultimate-ai-upscaler resume runs/print
 ```
