@@ -3,14 +3,19 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "flowers-upscale"
-version = "0.1.0"
-description = "Auditable two-pass, file-based image reconstruction pipeline"
+name = "ultimate-ai-upscaler"
+version = "0.2.0"
+description = "Local scan cleanup, two-pass upscaling and guided restoration with an external image editor"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["Pillow>=10", "numpy>=1.26", "opencv-python-headless>=4.8"]
+
+[project.scripts]
+ultimate-ai-upscaler = "flowers_upscale.cli:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["flowers_upscale*"]

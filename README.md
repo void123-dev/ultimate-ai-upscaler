@@ -1,89 +1,139 @@
-# flowers-upscale
+# Ultimate AI upscaler
 
-Auditable, two-pass photo reconstruction using a **file-exchange editor**. This project does not call an AI API or claim AI provenance. A separate editor must accept **two images in order** (whole original, target fragment) and write a PNG with the target's original geometry. Prompts, coordinates, source hashes, submitted dimensions, accepted crops, previews, and reports are saved in the run directory.
+Clean dust and scratches locally, prepare a portrait or color restoration for an external editor, or upscale a photo in two passes. The CLI saves masks, prompts, accepted edits, previews and reports alongside the finished PNG.
 
-## Install on Ubuntu WSL2
+**The CLI runs locally.** It does not upload images, call a model or require an API key. External workflows ask you to share the **entire original** along with each crop and any portrait references you select.
+
+## Install
+
+From the repository root on Linux or Ubuntu WSL2, use Python 3.10 or newer.
 
 ```bash
-cd /home/vagrant/content-creating/media/photos/openai-upsacler
 python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[test]'
-.venv/bin/python -m pip check
-.venv/bin/python -m pytest
+source .venv/bin/activate
+python -m pip install -e '.[test]'
+python -m pip check
+ultimate-ai-upscaler --help
 ```
 
-The app requires Pillow, NumPy and opencv-python-headless; pytest is used for tests. No SDK, service account or key is required for file exchange. Do not commit source photographs, run folders or secrets.
+The existing `python -m flowers_upscale` entry point also works. When upgrading an environment with the old `flowers-upscale` distribution, uninstall that distribution before installing this one. Both provide the same Python module.
 
-The checked environment used Python 3.14.4, Pillow 13.0.0, NumPy 2.5.5, opencv-python-headless 5.1.0.95, and pytest 9.2.0. Exact direct dependency versions are recorded in `requirements-tested.txt`. `pip check` and all three tests passed with these versions.
-
-## Inspect and prepare
+## Try it without an editor
 
 ```bash
-.venv/bin/python -m flowers_upscale inspect '/mnt/c/Users/you/Pictures/014.bmp'
-.venv/bin/python -m flowers_upscale run '/mnt/c/Users/you/Pictures/014.bmp' --passes 2 --long-edge 8192 --out './runs/014'
+ultimate-ai-upscaler inspect tests/fixtures/synthetic.bmp
+python -m pytest -q
 ```
 
-`inspect` decodes the complete BMP, PNG or JPEG and prints format, width, height and source color mode. Decode failures identify the stage. Quote paths with spaces. The original is read only and never overwritten. The run prepares `pass1/targets/p1_00.png` through `p1_08.png` with 20% overlaps and matching `.txt` prompts. For each request, send image 1 from `reference_image_1` in `manifest.json`, then image 2 from `target_image_2`. Save the editor's output as `pass1/ai/p1_00.png` through `p1_08.png`. Test the editor on one fragment before submitting the batch. Fragment dimensions must stay unchanged.
+The tests use synthetic data, including a two-pass file exchange with unchanged crops and a rejected edit. They verify the 8192-pixel export without requiring private photos or a network connection. The fixture is deliberately tiny and unsuitable for judging visual quality.
+
+## Restore a scan
+
+Start with a new output folder and review the proposed changes before resuming.
 
 ```bash
-.venv/bin/python -m flowers_upscale resume './runs/014'
+ultimate-ai-upscaler restore sources/photo.jpg --profile cleanup --auto-crop --out runs/clean
+# Open runs/clean/review.png, then apply the marked repairs.
+ultimate-ai-upscaler resume runs/clean
 ```
 
-The first pass writes `master-pass1.png` at 8192 pixels on its long edge and `preview-pass1.png`. If meaningful regions cannot be chosen automatically, mark 4–8 ROIs yourself using **master pixel coordinates**. No object recognition is claimed.
+| Profile | Processing | Intended use |
+| --- | --- | --- |
+| `archival` (default) | Local | Conservative removal of isolated high-contrast specks |
+| `cleanup` | Local | Dust, small spots and thin scratches |
+| `reconstruct` | External edit | Missing material in specified regions |
+| `portrait` | External edit | Reference portraits and separate face, clothing or backdrop repairs |
+| `colorize` | External edit | Natural tones with source luminance |
+| `vintage` | External edit | Hand tinting or a chosen decade's palette |
+
+Read the [restoration guide](docs/restoration.md) for mask review, manual perspective correction, reference photos, color transfer and retries. All profiles write `final.png`, `preview.png` and `report.json`. A rejected external edit preserves the corresponding source region. Check the report before interpreting an export as a successful repair.
+
+## Upscale in two passes
+
+### 1. Prepare the first pass
+
+```bash
+photo='/mnt/c/Users/you/Pictures/014.bmp'
+run_dir='runs/014'
+ultimate-ai-upscaler inspect "$photo"
+ultimate-ai-upscaler run "$photo" --kind portrait --passes 2 --long-edge 8192 --out "$run_dir"
+```
+
+Use an empty directory per run. Keep originals in `sources/` and photo-specific results in `sources/upscaled/<stem>/` or use `runs/<stem>/` for working files. The CLI decodes BMP, JPEG and PNG, applies EXIF orientation and works in 8-bit RGB. Alpha, original metadata and higher bit depth are not preserved.
+
+Choose `general`, `portrait` or `flowers` for the prompt. With the default `--strategy auto`, a short edge below 384 pixels selects a single whole-frame target. For whole frames with a long edge below 768 pixels, Lanczos enlarges the working target to at most 1024 pixels and at most 4×. Larger photos use nine cells, each expanded by 20% of its width and height on **each** side and clipped to the photograph. Force either layout with `--strategy grid` or `--strategy whole`. Pass 2 still uses manual regions.
+
+### 2. Exchange files with the editor
+
+Start with `p1_00`. Use the matching prompt in `pass1/targets/p1_00.txt` and provide the following inputs in order.
+
+1. The complete source photograph identified by `reference_image_1` in `manifest.json`.
+2. The matching `pass1/targets/p1_00.png` identified by `target_image_2`.
+
+Check that the editor returns the same framing and pixel dimensions. Save the result as `pass1/ai/p1_00.png`. For the grid, repeat through `p1_08.png`, then run the following command.
+
+```bash
+ultimate-ai-upscaler resume "$run_dir"
+```
+
+The CLI lists missing files until all submissions are present. It assembles accepted crops at source resolution and resizes the master with Lanczos to the requested long edge. The export dimensions alone do not establish the amount of recovered detail.
+
+### 3. Select important details
+
+Review `preview-pass1.png` and open `master-pass1.png` at 100%. Mark 4–8 regions of interest manually. Save a JSON object like this one in `runs/014/roi.json`, adapting the coordinates to your master.
 
 ```json
 {"rois": [[100, 200, 1100, 1200], [1400, 300, 2400, 1300], [2700, 500, 3700, 1500], [4000, 700, 5000, 1700]]}
 ```
 
-```bash
-.venv/bin/python -m flowers_upscale resume './runs/014' --roi-json './roi.json'
-```
-
-The command prepares `pass2/targets/p2_00.png` through `p2_03.png`. Submit the same original as image 1 and each target as image 2. Save outputs in `pass2/ai/` using the corresponding names, then run:
+Each box is `[left, top, right, bottom]` in full master pixels from the upper left. Right and bottom are exclusive. Array order determines the filenames.
 
 ```bash
-.venv/bin/python -m flowers_upscale resume './runs/014'
+ultimate-ai-upscaler resume "$run_dir" --roi-json "$run_dir/roi.json"
 ```
 
-Review `master-pass1.png`, `master-pass2.png`, `preview-roi.png`, and `final.png`; open full masters at 100% to inspect overlaps and important details. `report.json` records actual AI fragment dimensions, export size and regions where earlier pixels were preserved. The result has unverified AI provenance; unchanged target copies are suitable only for pipeline testing. Re-running `run` with the same output checks the original hash and parameters; `resume` checks source and prepared-target hashes.
-
-For a defective accepted or preserved region, submit at most two targeted retries:
+Check `preview-roi.png`. Use the same whole original as input 1 and each new `pass2/targets/` crop as input 2. For the example above, place `p2_00.png` through `p2_03.png` in `pass2/ai/`.
 
 ```bash
-.venv/bin/python -m flowers_upscale retry './runs/014' --pass 2 --index 0
-# Replace pass2/ai/p2_00.png, then:
-.venv/bin/python -m flowers_upscale resume './runs/014'
+ultimate-ai-upscaler resume "$run_dir"
 ```
 
-A first-pass retry is allowed before ROI selection. Earlier outputs are retained or archived, and the new submission is checked against the saved original and prepared targets. If the editor changes crop dimensions or registration is weak, the previous master pixels are kept and the reason is reported. Registration uses a bounded OpenCV similarity transform and global color/exposure matching; overlap weights are normalized and feathered at internal crop boundaries.
+### 4. Review and retry
 
-## AI restoration alternative for archival photos
+Inspect `master-pass2.png` and `final.png` at 100%, particularly at overlaps, faces and handwritten text. The CLI reopens the PNG and records dimensions, byte count, checksum, registration results and retained regions in `report.json`. It cannot verify the provenance of submitted edits.
 
-Upscaling alone cannot remove scanner dust or scratches. `restore-ai` accepts an image made by a separate AI editor, checks its aspect ratio and OpenCV registration, and blends it only inside explicit boxes. Pixels outside those boxes come from the original. The result is a **generative interpretation**, so review identity, writing, and important details at 100%. The command does not invoke an AI service itself.
+OpenCV fits a bounded similarity transform with ORB and RANSAC. Weak, excessively localized or incorrectly sized edits retain the previous pixels. Rejected boxes take precedence over overlapping edits. Accepted regions use limited color correction and feathered weights. The previous master fills areas where the total weight is below one.
 
-Processed files are grouped by source stem under `sources/upscaled/016/`, `sources/upscaled/046/`, and `sources/upscaled/056/`. Each folder contains its AI candidate, exact prompt, final PNGs, previews, and reports. The following commands reproduce the guarded exports; coordinates refer to the original BMP pixels:
+To replace an evaluated fragment, request a retry **before** changing the submission.
 
 ```bash
-.venv/bin/python -m flowers_upscale restore-ai sources/046.bmp sources/upscaled/046/046.png --out sources/upscaled/046/046-ai-restored-v2-8192.png --allow-box 30 185 600 785 --strength 0.7 --prompt-file sources/upscaled/046/046-prompt.txt --editor built-in-imagegen
-.venv/bin/python -m flowers_upscale restore-ai sources/056.bmp sources/upscaled/056/056.png --out sources/upscaled/056/056-ai-restored-v2-8192.png --allow-box 55 90 650 850 --strength 0.7 --prompt-file sources/upscaled/056/056-prompt.txt --editor built-in-imagegen
+ultimate-ai-upscaler retry "$run_dir" --pass 2 --index 0
+# Save the revised p2_00.png in pass2/ai/ before resuming.
+ultimate-ai-upscaler resume "$run_dir"
 ```
 
-Use new output filenames if regenerating: the command refuses to overwrite an existing file. Each export has a preview and JSON report with source and candidate hashes, actual AI dimensions, registration data, protected coordinates, output size, and the exact prompt. The earlier `*-upscaled-8192.png` files remain deterministic Lanczos versions for comparison.
+Each fragment allows two retries. Previous submissions and affected outputs move to the pass's `attempts/` folder. Retry pass 1 before selecting regions. Keep the original and run directory in place. Manifests contain absolute paths and checksums. New runs checkpoint each evaluated fragment. Checksums detect accidental changes and do not authenticate files from other people.
 
-For archival use, the narrower `--defects-json` option is preferable: it applies AI pixels only to circles and lines marking specific blemishes, within `--allow-box`. The format uses original-image pixels:
+## Restore selected defects
+
+For a full-frame candidate already produced by an editor, use `restore-ai`. It requires a candidate at least as large on both axes, with the same framing and at most 1% aspect ratio drift. Use a fresh output name. Adjust these example boxes to the oriented original's pixel coordinates.
+
+```bash
+ultimate-ai-upscaler restore-ai sources/photo.jpg sources/upscaled/photo/edit.png \
+  --out sources/upscaled/photo/restored.png --allow-box 30 185 600 785 \
+  --protect-box 50 215 140 280 --strength 0.7
+```
+
+For precise repairs, add `--defects-json marks.json` with circles `[x, y, radius]` and lines `[x0, y0, x1, y1, width]`.
 
 ```json
 {"circles": [[82, 313, 5]], "lines": [[440, 357, 448, 374, 3]]}
 ```
 
-The supplied masks are `046/046-defects.json` and `056/056-defects.json`. Their guarded outputs are `046-ai-spots-8192.png` and `056-ai-spots-8192.png` in the matching folders; the corresponding `*-mask.png` files show changed areas in red. The broader `*-ai-restored-8192.png` versions smooth much more of the face and should be treated as interpretive previews, not archival replacements.
+Use `--protect-mask` for a source-sized grayscale image where nonzero pixels are protected. Protection takes precedence over allowed boxes and defect marks, including with `--tone-match`. The latter now adjusts tones only inside the selection. Use `--feather-px` for the transition width in candidate pixels. Save the editor's instructions with `--prompt-file` and its name with `--editor`.
 
-```bash
-.venv/bin/python -m flowers_upscale restore-ai sources/046.bmp sources/upscaled/046/046.png --out sources/upscaled/046/046-ai-spots-v2-8192.png --allow-box 30 185 600 785 --defects-json sources/upscaled/046/046-defects.json --strength 1 --prompt-file sources/upscaled/046/046-prompt.txt
-```
+## Development
 
-For photographs with handwritten marks, `--protect-mask` accepts a grayscale PNG at the original image dimensions. Nonzero mask pixels remain sourced from the original. The restoration of `016.bmp` uses `016/016-ink-protect.png` to retain purple handwriting while reducing the forehead defect and correcting faded sepia tones. Optional `--tone-match` adjusts the original's broad tones to an AI candidate; `--feather-px` controls the transition inside allowed areas.
+Code lives in `src/flowers_upscale/`. Run `python -m pytest -q` for the suite. The direct versions tested locally on Python 3.14 are in `requirements-tested.txt`. CI builds and installs the wheel before running tests on Python 3.10 and 3.14.
 
-```bash
-.venv/bin/python -m flowers_upscale restore-ai sources/016.bmp sources/upscaled/016/016.png --out sources/upscaled/016/016-ai-restored-v2-8192.png --allow-box 8 60 825 1280 --protect-mask sources/upscaled/016/016-ink-protect.png --feather-px 6 --strength 1 --prompt-file sources/upscaled/016/016-prompt.txt --editor built-in-imagegen
-```
+Keep private scans, prompts, manifests, reports and credentials out of Git. Use synthetic examples for pull requests. Never treat reconstructed faces, text or colors as authenticated historical evidence.
