@@ -2,24 +2,43 @@
 
 ## Project Structure & Module Organization
 
-The Python package lives in `src/flowers_upscale/`. `cli.py` handles commands and run manifests; `core.py` handles image decoding, registration, resizing, and blending; `restoration.py` validates and composites AI candidates. Tests live in `tests/`, with a small synthetic BMP in `tests/fixtures/`. The ignored `sources/` directory holds originals; group each processed image's outputs under its own `sources/upscaled/<stem>/` folder, such as `sources/upscaled/016/`.
+Ultimate AI upscaler is a Python 3.10+ CLI. The distribution and console command are `ultimate-ai-upscaler`, with the import package `flowers_upscale` in `src/flowers_upscale/`.
+
+- `cli.py` handles commands, file exchange, manifests, checkpoints and retries.
+- `core.py` handles decoding, grid targets, registration, resizing and blending.
+- `cleanup.py` detects defects, performs inpainting and corrects perspective.
+- `profiles.py` defines restoration profiles, reference boards, edit selection and export.
+- `colorization.py` handles classic palettes, DDColor inference and verified weight downloads.
+- `restoration.py` provides guarded compositing of externally edited images.
+
+Tests live in `tests/`; documentation lives in `README.md` and `docs/`. Keep each private photo's results under `sources/upscaled/<stem>/`.
 
 ## Build, Test, and Development Commands
 
-From the repository root, create a virtual environment with `python3 -m venv .venv`, then install the project and test dependencies with `.venv/bin/python -m pip install -e '.[test]'`. Run `.venv/bin/python -m pip check` to verify installed dependencies and `.venv/bin/python -m pytest -q` to run the test suite. Inspect an image with `.venv/bin/python -m flowers_upscale inspect 'path with spaces.bmp'`. See `README.md` for the two-pass `run`, `resume`, and `retry` workflow.
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[test]'
+.venv/bin/python -m pip check
+.venv/bin/python -m pytest -q
+.venv/bin/python -m flowers_upscale --help
+```
 
-## Coding Style & Naming Conventions
+CI builds a wheel and tests the installed package on Python 3.10 and 3.14. DDColor inference uses optional weights at `models/ddcolor.onnx`. Only the explicit `download-model` command may download them.
 
-Use four spaces for Python indentation, type hints for public functions, and `snake_case` for modules, functions, and variables. Keep image-processing logic separate from command-line parsing. Name test files `test_*.py` and run outputs by source stem, such as `046-run/`. No formatter or linter is configured; follow the style of nearby code.
+## Coding Style & Processing Contracts
+
+Use four spaces, type hints for public functions and `snake_case` Python names. Keep image algorithms separate from CLI parsing. Follow nearby code. The project has no configured formatter.
+
+Preserve source files, protection masks, coordinate spaces, manifest compatibility and checksum validation. Reject poorly aligned edits and preserve the corresponding previous pixels. Keep review and resume steps explicit. Record actual editor dimensions and distinguish local processing, external submissions and interpolation. Generated details and historical colors require visual review.
 
 ## Testing Guidelines
 
-Tests use pytest and the synthetic BMP fixture. Cover image decoding, nine overlapping grid crops, registration acceptance and rejection, resume behavior, and 8192-pixel PNG export. Use unchanged fragments only as pipeline test inputs; do not describe them as AI results. Add a focused test when fixing a processing or manifest bug. No coverage threshold is configured.
+Use pytest with synthetic inputs and `tmp_path`. Add focused regression tests for processing or state-machine changes. Test names begin with `test_`. Preserve offline test execution. The real DDColor test skips when weights are absent. Report checks run and skips accurately.
 
 ## Commit & Pull Request Guidelines
 
-There is no Git history yet to establish a commit convention. Use short imperative subjects, such as `Validate submitted fragment hashes`. Pull requests should state the behavior changed, commands run, and any image-quality limitations. Include small before-and-after crops for visual changes, but do not commit private source photographs or full-resolution outputs.
+Use short imperative commit subjects and focused PRs targeting `main`. Explain behavior, tests and limitations. Refer to [CONTRIBUTING.md](CONTRIBUTING.md) for the contributor workflow. Update user documentation when CLI behavior changes.
 
-## Security & Configuration
+## Privacy & Configuration
 
-Keep credentials in environment variables, never in source files. The current file-exchange mode requires no API key. Before adding a service integration, document its required variable names without storing values. Respect `.gitignore` for `.venv/`, caches, `sources/`, and run artifacts.
+Keep photos, run directories, prompts, reports, model weights, local configuration and credentials out of Git. Use synthetic examples and respect model licenses. Never embed secrets or introduce automatic network access during offline restoration.

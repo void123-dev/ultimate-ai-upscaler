@@ -1,17 +1,32 @@
 # Ultimate AI upscaler
 
-Clean dust and scratches, colorize scans offline with DDColor, prepare portraits for an external editor or upscale a photo in two passes. The CLI saves masks, prompts, accepted edits, previews and reports alongside the finished PNG.
+[![Test and build](https://github.com/void123-dev/ultimate-ai-upscaler/actions/workflows/ci.yml/badge.svg)](https://github.com/void123-dev/ultimate-ai-upscaler/actions/workflows/ci.yml) · [MIT License](LICENSE) · Python 3.10+
+
+Ultimate AI upscaler (v0.3.0) is a command-line toolkit for restoring and enlarging archival photographs. Clean dust and scratches, colorize scans offline with DDColor, prepare portraits for an external editor or upscale a photo in two passes. The CLI saves masks, prompts, accepted edits, previews and reports alongside the finished PNG.
 
 **Your photos stay local when using the offline engines.** Only the explicit model download needs network access. No API key is required. External workflows ask you to share the **entire original** along with each crop and any portrait references you select.
 
+## Features
+
+- Local scan cleanup with reviewable defect masks, protected areas and selective OpenCV inpainting.
+- Paper border detection and manual perspective correction.
+- Offline neural colorization with DDColor and five selectable vintage palettes. Classic toning works without model weights.
+- External reconstruction and portrait restoration with up to four reference photographs.
+- Adaptive two-pass enlargement with whole-frame or overlapping grid targets, geometric registration, color matching and feathered blending.
+- Lossless PNG exports with a default long edge of 8192 pixels, resumable jobs and data integrity checks.
+
+See [the restoration guide](docs/restoration.md) for detailed image workflows, [CONTRIBUTING.md](CONTRIBUTING.md) for development and [AGENTS.md](AGENTS.md) for repository instructions.
+
 ## Install
 
-From the repository root on Linux or Ubuntu WSL2, use Python 3.10 or newer.
+On Linux or Ubuntu WSL2, use Python 3.10 or newer. Clone the repository and install the package in a virtual environment. A fresh Ubuntu installation may require the `python3` and `python3-venv` system packages.
 
 ```bash
+git clone https://github.com/void123-dev/ultimate-ai-upscaler.git
+cd ultimate-ai-upscaler
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[test]'
+python -m pip install -e .
 python -m pip check
 ultimate-ai-upscaler --help
 ```
@@ -22,10 +37,14 @@ The existing `python -m flowers_upscale` entry point also works. When upgrading 
 
 ```bash
 ultimate-ai-upscaler inspect tests/fixtures/synthetic.bmp
-python -m pytest -q
+ultimate-ai-upscaler restore tests/fixtures/synthetic.bmp --profile vintage --engine classic --era 1980s --long-edge 512 --out runs/example
+# Inspect runs/example/color-preview.png before continuing.
+ultimate-ai-upscaler resume runs/example
 ```
 
-The tests use synthetic data, including a two-pass file exchange with unchanged crops and a rejected edit. They verify the 8192-pixel export without requiring private photos or a network connection. The fixture is deliberately tiny and unsuitable for judging visual quality.
+The demo writes a toned PNG to `runs/example/final.png`. Use a fresh output directory for subsequent runs. The fixture is deliberately tiny and intended to demonstrate the CLI.
+
+To run the automated tests, install the optional test dependencies as described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Restore a scan
 
@@ -145,11 +164,17 @@ For precise repairs, add `--defects-json marks.json` with circles `[x, y, radius
 
 Use `--protect-mask` for a source-sized grayscale image where nonzero pixels are protected. Protection takes precedence over allowed boxes and defect marks, including with `--tone-match`. The latter now adjusts tones only inside the selection. Use `--feather-px` for the transition width in candidate pixels. Save the editor's instructions with `--prompt-file` and its name with `--editor`.
 
+## Quality and scope
+
+The local cleanup engine detects visual outliers, so inspect its mask carefully around handwriting, eyes, clothing and film grain. DDColor predicts plausible chroma from a 256 × 256 input while retaining source lightness as far as the RGB gamut permits. True historical colors are unknown without supporting evidence.
+
+Generative reconstruction of missing material, face restoration from other portraits and generative detail synthesis rely on a separate editor in this version. The CLI prepares the tasks and validates the returned images. The final Lanczos enlargement determines the pixel dimensions. Recovered detail depends on the source and accepted edits.
+
 ## Development
 
-Code lives in `src/flowers_upscale/`. Run `python -m pytest -q` for the suite. The direct versions tested locally on Python 3.14 are in `requirements-tested.txt`. CI builds and installs the wheel before running tests on Python 3.10 and 3.14.
+The Python implementation lives in `src/flowers_upscale/`. The direct versions tested locally on Python 3.14 are in `requirements-tested.txt`. GitHub Actions builds and installs the wheel and runs the tests on Python 3.10 and 3.14. The real DDColor inference test requires the optional verified model weights.
 
-Keep private scans, prompts, manifests, reports and credentials out of Git. Use synthetic examples for pull requests. Never treat reconstructed faces, text or colors as authenticated historical evidence.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, project structure and pull request guidance. Contributions using synthetic examples are welcome.
 
 ## License
 
