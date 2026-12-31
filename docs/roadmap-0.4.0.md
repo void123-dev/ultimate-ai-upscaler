@@ -77,6 +77,15 @@ Acceptance: a real optional-model inference test and synthetic tests for crop ma
 
 Acceptance: complete a local-plus-external workflow with synthetic submissions, reject changed inputs or model parameters on resume, and keep v0.3.0 file-exchange and colorization manifests usable.
 
+### Optional deployment support for 0.4.0 and later
+
+- Keep the documented Python virtual environment (`.venv`) as the primary development and execution environment, including on CPU-only Ubuntu/WSL2. Continue to verify wheel installation and the offline test suite in CI.
+- Revisit Docker during model selection if a supported inference runtime requires tightly coupled system libraries, PyTorch and CUDA versions, or if repeatable deployment to dedicated GPU servers becomes necessary. Evaluate native installation and measured inference requirements before adding container support.
+- If justified, provide Docker as an optional deployment method with pinned, compatible runtime dependencies and documented CPU/GPU and host driver requirements. Verify real inference on the supported configuration and preserve the native CLI commands and manifest compatibility.
+- Mount original photos read-only, persist model weights and job outputs in host directories, and ensure generated files remain writable by the host user. Keep model downloads explicit and offline processing available inside the container.
+
+Docker support is a deployment enhancement for 0.4.0 or a later release. Reassess its priority when the local models and target hardware are known. It is outside the mandatory 0.4.0 release criteria.
+
 ## 4. Proposed CLI contract
 
 The following commands describe the intended interface, not executable features of v0.3.0. Confirm names and options against the implementation before documenting them as released.
